@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -13,7 +13,7 @@ function destination(t) {
   const directory = mkdtempSync(join(parent, "shu-skills-"));
   assert.equal(dirname(directory), parent);
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  return directory;
+  return join(directory, "skills");
 }
 
 test("installs both skills and their referenced instructions and can be run again", (t) => {
@@ -28,14 +28,61 @@ test("installs both skills and their referenced instructions and can be run agai
   assert.match(repeat.stdout, /already installed/);
 });
 
-test("preserves an existing customised skill and installs neither skill on conflict", (t) => {
+test("backs up older skills and installs the latest files without stale references", (t) => {
   const dir = destination(t);
-  const custom = join(dir, "git-release", "SKILL.md");
-  mkdirSync(dirname(custom), { recursive: true });
-  writeFileSync(custom, "Custom release instructions");
-  const result = spawnSync(process.execPath, [cli, "--dir", dir], { encoding: "utf8" });
+  const args = [cli, "--dir", dir];
+  const first = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(first.status, 0, first.stderr);
+
+  const custom = join(dir, "git-commit", "SKILL.md");
+  const obsolete = join(dir, "git-release", "references", "obsolete.md");
+  writeFileSync(custom, "Custom commit instructions");
+  writeFileSync(obsolete, "Reference from an older version");
+
+  const update = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(update.status, 0, update.stderr);
+  const backup = update.stdout.match(/^Backed up previous skills to (.+)$/m)?.[1];
+  assert.ok(backup, update.stdout);
+  assert.equal(dirname(backup), realpathSync(dirname(dir)));
+  assert.equal(readFileSync(join(backup, "git-commit", "SKILL.md"), "utf8"), "Custom commit instructions");
+  assert.equal(readFileSync(join(backup, "git-release", "references", "obsolete.md"), "utf8"), "Reference from an older version");
+  assert.match(readFileSync(custom, "utf8"), /^---\r?\nname: git-commit/m);
+  assert.ok(existsSync(join(dir, "git-release", "references", "project-config.md")));
+  assert.equal(existsSync(obsolete), false);
+
+  const repeat = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(repeat.status, 0, repeat.stderr);
+  assert.match(repeat.stdout, /already installed/);
+  assert.equal(readdirSync(dirname(dir)).length, 2);
+});
+
+test("restores both older skills if installing the second replacement fails", (t) => {
+  const dir = destination(t);
+  const olderSkills = ["git-commit", "git-release"].map((name) => join(dir, name, "SKILL.md"));
+  for (const file of olderSkills) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, file);
+  }
+
+  const stagedRelease = join(".shu-skills-installing", "git-release");
+  const hook = `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (from.endsWith(${JSON.stringify(stagedRelease)})) throw new Error("simulated install failure");
+      rename(from, to);
+    };
+    syncBuiltinESMExports();
+  `;
+  const preload = `data:text/javascript;base64,${Buffer.from(hook).toString("base64")}`;
+  const result = spawnSync(process.execPath, ["--import", preload, cli, "--dir", dir], { encoding: "utf8" });
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /existing skill differs/);
-  assert.equal(readFileSync(custom, "utf8"), "Custom release instructions");
-  assert.equal(existsSync(join(dir, "git-commit")), false);
+  assert.match(result.stderr, /simulated install failure/);
+  for (const file of olderSkills) {
+    assert.equal(readFileSync(file, "utf8"), file);
+  }
+  assert.equal(existsSync(join(dir, ".shu-skills-installing")), false);
+  const retry = spawnSync(process.execPath, [cli, "--dir", dir], { encoding: "utf8" });
+  assert.equal(retry.status, 0, retry.stderr);
 });

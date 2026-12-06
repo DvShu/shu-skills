@@ -5,7 +5,7 @@
 ## Node.js 库发布到 npm
 
 - 发布分支为 `master`，版本来自 `package.json`。
-- 用 `node --run lib:build` 和 `node --run docs:build` 验证。
+- 按仓库声明运行测试和打包命令。
 - 版本标签触发已有的 GitHub Actions。检查 GitHub Release、npm 精确版本及文档部署结果。
 
 ## Python 库发布到 PyPI

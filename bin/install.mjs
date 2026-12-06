@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import {
+  cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -22,30 +24,70 @@ const source = fileURLToPath(new URL("../skills/", import.meta.url));
 const destination = resolve(values.dir ?? join(homedir(), ".agents", "skills"));
 const names = ["git-commit", "git-release"];
 
-function matches(from, to, file) {
-  const existingFile = join(to, file);
-  return existsSync(existingFile) && readFileSync(existingFile).equals(readFileSync(join(from, file)));
+function matches(from, to) {
+  const existing = lstatSync(to, { throwIfNoEntry: false });
+  if (!existing) return false;
+
+  if (lstatSync(from).isDirectory()) {
+    if (!existing.isDirectory()) return false;
+    const entries = readdirSync(from);
+    return entries.length === readdirSync(to).length
+      && entries.every((entry) => matches(join(from, entry), join(to, entry)));
+  }
+
+  return existing.isFile() && readFileSync(from).equals(readFileSync(to));
 }
-
-const fresh = names.filter((name) => {
-  const from = join(source, name);
-  const to = join(destination, name);
-  if (!existsSync(to)) return true;
-
-  const files = readdirSync(from, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath ?? entry.path, entry.name).slice(from.length + 1));
-  if (files.every((file) => matches(from, to, file))) return false;
-
-  throw new Error("The existing skill differs at " + to + ". Back it up or choose another --dir.");
-});
 
 mkdirSync(destination, { recursive: true });
-for (const name of fresh) {
-  cpSync(join(source, name), join(destination, name), {
-    recursive: true,
-    force: false,
-    errorOnExist: true,
-  });
+const directory = realpathSync(destination);
+const staging = join(directory, ".shu-skills-installing");
+// Creating the staging directory exclusively prevents concurrent installs.
+mkdirSync(staging);
+
+const replacements = [];
+let backup;
+try {
+  const pending = names.filter((name) => !matches(join(source, name), join(directory, name)));
+  for (const name of pending) {
+    cpSync(join(source, name), join(staging, name), { recursive: true });
+  }
+
+  for (const name of pending) {
+    const staged = join(staging, name);
+    const installed = join(directory, name);
+    let saved;
+    if (lstatSync(installed, { throwIfNoEntry: false })) {
+      backup ??= mkdtempSync(join(dirname(directory), ".shu-skills-backup-"));
+      saved = join(backup, name);
+      renameSync(installed, saved);
+    }
+
+    const replacement = { staged, installed, saved, completed: false };
+    replacements.push(replacement);
+    renameSync(staged, installed);
+    replacement.completed = true;
+  }
+
+  if (pending.length) {
+    console.log(`Installed ${pending.join(", ")} in ${destination}`);
+    if (backup) console.log(`Backed up previous skills to ${backup}`);
+  } else {
+    console.log(`Both skills are already installed in ${destination}`);
+  }
+} catch (error) {
+  const rollbackErrors = [];
+  for (const { staged, installed, saved, completed } of replacements.reverse()) {
+    try {
+      if (completed) renameSync(installed, staged);
+      if (saved) renameSync(saved, installed);
+    } catch (rollbackError) {
+      rollbackErrors.push(rollbackError);
+    }
+  }
+  if (rollbackErrors.length) {
+    throw new AggregateError([error, ...rollbackErrors], "Could not roll back the installation");
+  }
+  throw error;
+} finally {
+  rmSync(staging, { recursive: true });
 }
-console.log(fresh.length ? "Installed " + fresh.join(", ") + " in " + destination : "Both skills are already installed in " + destination);
