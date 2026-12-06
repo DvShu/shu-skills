@@ -1,0 +1,28 @@
+{
+  "name": "shu-skills",
+  "version": "0.1.0",
+  "description": "Reusable Git commit and release skills for Codex",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DvShu/shu-skills.git"
+  },
+  "files": [
+    "bin",
+    "skills"
+  ],
+  "bin": {
+    "shu-skills": "./bin/install.mjs"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}
