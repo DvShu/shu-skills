@@ -2,10 +2,11 @@
 
 [English](README.md) | 简体中文
 
-用于规范化 Git 提交、版本推断和自动发布的 [智能体技能（Agent Skills）](https://agentskills.io/specification)。适用于支持 `SKILL.md`、能运行 Git 和仓库校验命令的智能体。
+用于 Git 提交、自动发布和创建 Codeup 仓库的 [智能体技能（Agent Skills）](https://agentskills.io/specification)。适用于支持 `SKILL.md`、能运行 Git 和仓库校验命令的智能体。
 
 - `git-commit` 响应「提交代码」。同步对应远程分支、验证、写提交说明并按约定推送。
 - `git-release` 响应「发布版本」。根据仓库配置选择版本来源、验证命令和发布目标。
+- `codeup-create-repo` 响应「创建仓库」。创建 Codeup 私有仓库，关联本地工程，补齐 `.gitignore`，提交并推送当前分支。
 
 ## 安装
 
@@ -15,17 +16,17 @@
 npx shu-skills
 ```
 
-npm 安装器默认将两个技能复制到 `~/.agents/skills/`。如果你的智能体从其他目录读取技能，用 `--dir` 指定该目录。
+npm 安装器默认将技能复制到 `~/.agents/skills/`。如果你的智能体从其他目录读取技能，用 `--dir` 指定该目录。
 
 也可以通过 Skills CLI 从 GitHub 安装，在提示时选择你的智能体，或通过 `--agent` 指定。
 
 ```bash
-npx skills add DvShu/shu-skills --global --skill git-commit --skill git-release
+npx skills add DvShu/shu-skills --global --skill git-commit --skill git-release --skill codeup-create-repo
 ```
 
 ## 更新
 
-**通过 npm 安装。** 运行与首次安装相同的命令，即可更新两个技能。
+**通过 npm 安装。** 运行与首次安装相同的命令，即可安装新增技能并更新已有技能。
 
 ```bash
 npx shu-skills
@@ -35,10 +36,10 @@ npx shu-skills
 
 如果当前 npm 项目已经把 `shu-skills` 装为依赖，`npx` 可能会使用项目里的版本。
 
-**通过 `npx skills add` 从 GitHub 安装。** 用 [Skills CLI 的更新命令](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-update) 更新从本仓库安装的两个全局技能。
+**通过 `npx skills add` 从 GitHub 安装。** 用 [Skills CLI 的更新命令](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-update) 更新从本仓库安装的全局技能。用上面的安装命令添加新增技能。
 
 ```bash
-npx skills update --global --source DvShu/shu-skills git-commit git-release
+npx skills update --global --source DvShu/shu-skills
 ```
 
 ## 使用 git-commit
@@ -48,6 +49,14 @@ npx skills update --global --source DvShu/shu-skills git-commit git-release
 - 两种方式都可以加上「只提交本地」，把提交留在本地。
 
 例如「按功能拆分提交，只提交本地」会为各项独立改动分别生成本地提交。
+
+## 使用 codeup-create-repo
+
+将具有「代码管理 → 代码仓库 → 读写」权限的云效个人访问令牌配置为 `CODEUP_TOKEN`。中心版设置 `CODEUP_ORGANIZATION_ID`，Region 版设置 `CODEUP_API_DOMAIN`。要建在指定代码组下，可在 `CODEUP_NAMESPACE` 填代码组名称或完整路径，并为令牌加上「代码管理 → 代码组 → 只读」权限。已知数字 ID 时可直接设置 `CODEUP_NAMESPACE_ID`。[Codeup 接入配置](skills/codeup-create-repo/references/codeup-api.md)
+
+- 在工程目录说「创建仓库：<仓库名称>」指定名称，或说「创建仓库」使用工程目录名。
+- 中文名会译成简短英文作为仓库名称和路径，简介保留完整原名。例如「订单管理系统」的仓库名称和路径是 `order-management`，简介是「订单管理系统」。
+- 技能会创建私有仓库，默认用 SSH 关联本地 Git，然后提交并推送当前分支。明确指定 HTTPS 时使用 HTTPS。加上「只提交本地」可把提交留在本地。
 
 ## 扩展 git-release
 

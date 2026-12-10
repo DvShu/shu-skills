@@ -1,7 +1,7 @@
 {
   "name": "shu-skills",
-  "version": "0.4.0",
-  "description": "Agent skills for conventional Git commits, version inference, and release automation",
+  "version": "0.5.0",
+  "description": "Agent skills for Git commits, release automation, and Codeup repository creation",
   "type": "module",
   "license": "MIT",
   "repository": {

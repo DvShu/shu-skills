@@ -16,16 +16,29 @@ function destination(t) {
   return join(directory, "skills");
 }
 
-test("installs both skills and their referenced instructions and can be run again", (t) => {
+test("installs all skills and their referenced instructions and can be run again", (t) => {
   const dir = destination(t);
   const args = [cli, "--dir", dir];
-  const first = spawnSync(process.execPath, args, { encoding: "utf8" });
+  const token = "fixture-private-codeup-token";
+  const options = { encoding: "utf8", env: { ...process.env, CODEUP_TOKEN: token } };
+  const first = spawnSync(process.execPath, args, options);
   assert.equal(first.status, 0, first.stderr);
   assert.match(readFileSync(join(dir, "git-commit", "SKILL.md"), "utf8"), /^---\r?\nname: git-commit/m);
   assert.ok(existsSync(join(dir, "git-release", "references", "project-config.md")));
-  const repeat = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.match(readFileSync(join(dir, "codeup-create-repo", "SKILL.md"), "utf8"), /^---\r?\nname: codeup-create-repo/m);
+  assert.ok(existsSync(join(dir, "codeup-create-repo", "references", "codeup-api.md")));
+  const repeat = spawnSync(process.execPath, args, options);
   assert.equal(repeat.status, 0, repeat.stderr);
   assert.match(repeat.stdout, /already installed/);
+  for (const { stdout } of [first, repeat]) {
+    assert.match(stdout, /创建仓库/);
+    assert.match(stdout, /个人设置 → 个人访问令牌 → 新建访问令牌/);
+    assert.match(stdout, /获取 CODEUP_ORGANIZATION_ID[\s\S]*管理后台[\s\S]*基本信息.*复制组织 ID/);
+    for (const variable of ["CODEUP_TOKEN", "CODEUP_ORGANIZATION_ID", "CODEUP_API_DOMAIN", "CODEUP_NAMESPACE", "CODEUP_NAMESPACE_ID"]) {
+      assert.ok(stdout.includes(variable), `Missing installer instructions for ${variable}`);
+    }
+    assert.ok(!stdout.includes(token), "The installer must keep the token out of its output");
+  }
 });
 
 test("backs up older skills and installs the latest files without stale references", (t) => {
@@ -79,10 +92,12 @@ test("restores both older skills if installing the second replacement fails", (t
   const result = spawnSync(process.execPath, ["--import", preload, cli, "--dir", dir], { encoding: "utf8" });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /simulated install failure/);
+  assert.doesNotMatch(result.stdout, /CODEUP_TOKEN/);
   for (const file of olderSkills) {
     assert.equal(readFileSync(file, "utf8"), file);
   }
   assert.equal(existsSync(join(dir, ".shu-skills-installing")), false);
   const retry = spawnSync(process.execPath, [cli, "--dir", dir], { encoding: "utf8" });
   assert.equal(retry.status, 0, retry.stderr);
+  assert.ok(existsSync(join(dir, "codeup-create-repo", "SKILL.md")));
 });
